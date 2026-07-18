@@ -1,4 +1,5 @@
 #include "display.h"
+#include "main.h"
 
 #define SECONDS_TO_MILLIS 1000
 #define MILLIS 1
@@ -139,8 +140,8 @@ void Display::setWorstCaseEnabled(bool enabled) {
   }
 }
 
-// returns true if a warning label was shown
-bool Display::showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts) {
+// returns true if this appliance contributes to the warning state
+bool Display::showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts, bool warningActive) {
   // logger.debug("in showApplianceLabel(%d, %d)", number, remainingWatts);
 
   if (number > appliances.size()) {
@@ -150,13 +151,15 @@ bool Display::showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances
   }
 
   Appliance& appliance = appliances[number - 1];
-  if (remainingWatts > appliance.maxPower) {
+  bool overloadCandidate = remainingWatts <= appliance.maxPower;
+  bool applianceOn = appliance.isOn();
+  if (!overloadCandidate && (!warningActive || !applianceOn)) {
     // logger.debug("Appliance %d compliant, remainingWatts %.2f > %.2f, skipping this label", number, remainingWatts, appliance.maxPower);
     lv_obj_add_flag(ui_element, LV_OBJ_FLAG_HIDDEN);
     return false;
   };
 
-  if (appliance.isOn()) {
+  if (applianceOn) {
     // display it too, but in a dimmed color
     lv_obj_set_style_text_color(ui_element, lv_color_hex(uiColors.warningState.labelsApplianceDimmed.text), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_color(ui_element, lv_color_hex(uiColors.warningState.labelsApplianceDimmed.bg), LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -173,7 +176,7 @@ bool Display::showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances
   lv_label_set_text(ui_element, name.c_str());
   lv_obj_clear_flag(ui_element, LV_OBJ_FLAG_HIDDEN);
 
-  return true;
+  return overloadCandidate;
 }
 
 void Display::handleElectricityMeterConfigChange(float maxPowerWatts) {
@@ -232,21 +235,26 @@ bool Display::updateFromPowerReading(ApplianceList& appliances, ElectricityMeter
   lv_label_set_text(ui_LabelWattsUsedOK, label.c_str());
   lv_label_set_text(ui_LabelWattsUsedWarning, label.c_str());
 
-  bool displayed_warning = false;
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance1, appliances, 1, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance2, appliances, 2, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance3, appliances, 3, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance4, appliances, 4, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance5, appliances, 5, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance6, appliances, 6, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance7, appliances, 7, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance8, appliances, 8, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance9, appliances, 9, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance10, appliances, 10, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance11, appliances, 11, displayedRemainingWatts);
-  displayed_warning |= showApplianceLabel(ui_LabelAppliance12, appliances, 12, displayedRemainingWatts);
+  bool warningActive = false;
+  for (int i = 0; i < appliances.size() && i < MAX_APPLIANCES; i++) {
+    warningActive |= displayedRemainingWatts <= appliances[i].maxPower;
+  }
 
-  if (displayed_warning) {
+  bool warningDisplayed = false;
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance1, appliances, 1, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance2, appliances, 2, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance3, appliances, 3, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance4, appliances, 4, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance5, appliances, 5, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance6, appliances, 6, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance7, appliances, 7, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance8, appliances, 8, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance9, appliances, 9, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance10, appliances, 10, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance11, appliances, 11, displayedRemainingWatts, warningActive);
+  warningDisplayed |= showApplianceLabel(ui_LabelAppliance12, appliances, 12, displayedRemainingWatts, warningActive);
+
+  if (warningDisplayed) {
     lv_disp_load_scr(ui_WarningScreen);
     backlight.setBacklight(1);
     backlight.startTimeout();

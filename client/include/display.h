@@ -43,7 +43,7 @@ class Display {
   void loop();
   void setLoadingScreenText(const char* text);
   void setWorstCaseEnabled(bool enabled);
-  bool showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts);
+  bool showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts, bool warningActive);
   void handleElectricityMeterConfigChange(float maxPowerWatts);
   bool updateFromPowerReading(ApplianceList& appliances, ElectricityMeter& meter);
   void applyUIColors();
