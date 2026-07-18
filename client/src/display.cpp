@@ -127,6 +127,18 @@ void Display::setLoadingScreenText(const char* text) {
   loop();
 }
 
+void Display::setWorstCaseEnabled(bool enabled) {
+  worstCaseEnabled = enabled;
+
+  if (enabled) {
+    lv_obj_clear_flag(ui_ArcWorstCaseWattsOK, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(ui_ArcWorstCaseWattsWarning, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(ui_ArcWorstCaseWattsOK, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(ui_ArcWorstCaseWattsWarning, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
 // returns true if a warning label was shown
 bool Display::showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts) {
   // logger.debug("in showApplianceLabel(%d, %d)", number, remainingWatts);
@@ -176,18 +188,24 @@ bool Display::updateFromPowerReading(ApplianceList& appliances, ElectricityMeter
   float currentWatts = meter.powerReading.getMovingMax(3);
   float maxUsedWatts = meter.powerReading.getMovingMax(5);
 
-  // Calculate worst-case power consumption based on the individual appliances
   float currentWorstCaseWatts = currentWatts;
-  for (auto& appliance : appliances) {
-    if (appliance.hasIndividualPowerMeter && appliance.isOn()) {
-      // subtract the actual measured power and add the appliance's maximum power instead
-      currentWorstCaseWatts -= appliance.powerReading.getMovingMax(3);
-      currentWorstCaseWatts += appliance.maxPower;
+  if (worstCaseEnabled) {
+    // Calculate worst-case power consumption based on the individual appliances
+    for (auto& appliance : appliances) {
+      if (appliance.hasIndividualPowerMeter && appliance.isOn()) {
+        // subtract the actual measured power and add the appliance's maximum power instead
+        currentWorstCaseWatts -= appliance.powerReading.getMovingMax(3);
+        currentWorstCaseWatts += appliance.maxPower;
+      }
     }
   }
 
-  float usedWattsForDisplay = max(currentWatts, currentWorstCaseWatts);     // or just currentWatts?
-  float maxUsedWattsForDisplay = max(maxUsedWatts, currentWorstCaseWatts);  // or just maxUsedWatts?
+  float usedWattsForDisplay = currentWatts;
+  float maxUsedWattsForDisplay = maxUsedWatts;
+  if (worstCaseEnabled) {
+    usedWattsForDisplay = max(currentWatts, currentWorstCaseWatts);
+    maxUsedWattsForDisplay = max(maxUsedWatts, currentWorstCaseWatts);
+  }
 
   float remainingWatts =
       meter.getMaxAllowedWatts() - maxUsedWattsForDisplay;         // time filtered and rounded down value for the warning message, to prevent flickering
@@ -197,8 +215,10 @@ bool Display::updateFromPowerReading(ApplianceList& appliances, ElectricityMeter
   lv_arc_set_value(ui_ArcCurrentWattsOK, currentWatts);
   lv_arc_set_value(ui_ArcCurrentWattsWarning, currentWatts);
 
-  lv_arc_set_value(ui_ArcWorstCaseWattsOK, currentWorstCaseWatts);
-  lv_arc_set_value(ui_ArcWorstCaseWattsWarning, currentWorstCaseWatts);
+  if (worstCaseEnabled) {
+    lv_arc_set_value(ui_ArcWorstCaseWattsOK, currentWorstCaseWatts);
+    lv_arc_set_value(ui_ArcWorstCaseWattsWarning, currentWorstCaseWatts);
+  }
 
   String label;
 

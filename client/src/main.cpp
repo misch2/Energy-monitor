@@ -106,6 +106,9 @@ void parseJsonConfig(String payloadString) {
   // logger.debug(tmp.c_str());
 
   demo.setActive(jsonConfig["settings"]["demo_mode"] | false);
+  bool worstCaseEnabled = jsonConfig["settings"]["worst_case_enabled"] | true;
+  display.setWorstCaseEnabled(worstCaseEnabled);
+  logger.debug("Worst-case power behavior %s", worstCaseEnabled ? "enabled" : "disabled");
 
   if (jsonConfig["settings"]["colors"].is<JsonObject>()) {
     parseUIColors(jsonConfig["settings"]["colors"]);

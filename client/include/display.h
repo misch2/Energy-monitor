@@ -42,6 +42,7 @@ class Display {
   void init();
   void loop();
   void setLoadingScreenText(const char* text);
+  void setWorstCaseEnabled(bool enabled);
   bool showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts);
   void handleElectricityMeterConfigChange(float maxPowerWatts);
   bool updateFromPowerReading(ApplianceList& appliances, ElectricityMeter& meter);
@@ -57,6 +58,8 @@ class Display {
   void my_disp_flush(lv_disp_drv_t* disp_drv, const lv_area_t* area, lv_color_t* color_p);
   void my_touchpad_read(lv_indev_drv_t* indev_driver, lv_indev_data_t* data);
   void refresh_lv_tick_value();
+
+  bool worstCaseEnabled = true;
 };
 
 #endif  // DISPLAY_H
