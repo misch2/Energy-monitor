@@ -14,7 +14,7 @@ Generated LVGL/SquareLine UI code is under `client/src/ui`; prefer changing it i
 - `pio run -e esp32dev -t upload` uploads firmware to the configured board.
 - `pio device monitor -b 115200` opens the serial monitor.
 
-Before compiling for hardware, copy `client/include/secrets.example.h` to `client/include/secrets.h` and set MQTT, syslog, and hostname values.
+After uploading to a new device, provision Wi-Fi through WiFiManager, then use the LAN settings page to set the device identity and configure MQTT and syslog.
 
 ## Coding Style & Naming Conventions
 
@@ -36,4 +36,4 @@ Pull requests should describe firmware behavior changed, list tests run, and not
 
 ## Security & Configuration Tips
 
-Do not commit credentials, local upload ports, WiFi details, MQTT credentials, or generated build output. `.pio/`, `local/`, and `client/include/secrets.h` should remain local-only. MQTT configuration payloads should match `client/config.example.json` and be published retained so the device reloads configuration after restart.
+Do not commit credentials, local upload ports, Wi-Fi details, or generated build output. `.pio/` and `local/` should remain local-only. MQTT configuration payloads should match `client/config.example.json` and be published retained so the device reloads configuration after restart.

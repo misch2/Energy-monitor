@@ -1,10 +1,11 @@
 #include "logger.h"
 
-Logger::Logger(WiFiUDP& udpClient, Syslog& syslog) : udpClient(udpClient), syslog(syslog), debugEnabled(false), syslogEnabled(false) {
-#ifdef DEBUG
-  debugEnabled = true;
+#ifndef ENERGY_MONITOR_DEBUG
+#define ENERGY_MONITOR_DEBUG 1
 #endif
-}
+
+Logger::Logger(WiFiUDP& udpClient, Syslog& syslog)
+    : udpClient(udpClient), syslog(syslog), debugEnabled(ENERGY_MONITOR_DEBUG != 0), syslogEnabled(false) {}
 
 void Logger::debug(const char* format, ...) {
   if (!debugEnabled) {

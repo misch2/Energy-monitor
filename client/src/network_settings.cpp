@@ -6,17 +6,23 @@
 #include <esp_wifi.h>
 
 #include <cstring>
+#include <utility>
 
-#include "secrets.h"
+#include "device_identity.h"
 
 namespace NetworkSettings {
 namespace {
 
 constexpr char NVS_NAMESPACE[] = "energy-network";
+constexpr char IDENTITY_KEY[] = "identity";
 constexpr char SERVICES_KEY[] = "services";
 constexpr char WIFI_KEY[] = "wifi-next";
+constexpr uint16_t DEFAULT_MQTT_PORT = 1883;
+constexpr char DEFAULT_CONFIG_TOPIC[] = "energy_monitor/config";
+constexpr uint16_t DEFAULT_SYSLOG_PORT = 514;
 
-Services active{MQTT_SERVER, MQTT_PORT, MQTT_USER, MQTT_PASSWORD, MQTT_CONFIGURATION_TOPIC, SYSLOG_SERVER, SYSLOG_PORT};
+Identity runningIdentity{NETWORK_HOSTNAME, MQTT_HA_DEVICENAME, SYSLOG_MYHOSTNAME, SYSLOG_MYAPPNAME};
+Services active{"", DEFAULT_MQTT_PORT, "", "", DEFAULT_CONFIG_TOPIC, "", DEFAULT_SYSLOG_PORT};
 bool configured = false;
 
 bool readRecord(const char* key, JsonDocument& record) {
@@ -34,6 +40,25 @@ bool writeRecord(const char* key, const JsonDocument& record) {
   }
   Preferences preferences;
   return preferences.begin(NVS_NAMESPACE) && preferences.putString(key, json) == json.length();
+}
+
+bool readIdentity(Identity& identity) {
+  JsonDocument record;
+  if (!readRecord(IDENTITY_KEY, record) || record["version"].as<int>() != 1) {
+    return false;
+  }
+  Identity candidate{record["hostname"] | "", record["homeAssistantId"] | "", record["syslogHostname"] | "", record["syslogAppName"] | ""};
+  if (identityError(candidate)) return false;
+  identity = std::move(candidate);
+  return true;
+}
+
+bool validSyslogField(const String& value, size_t maxLength) {
+  if (value.isEmpty() || value.length() > maxLength) return false;
+  for (size_t i = 0; i < value.length(); ++i) {
+    if (value[i] < '!' || value[i] > '~') return false;
+  }
+  return true;
 }
 
 bool validServices(const Services& settings) {
@@ -64,8 +89,48 @@ bool readServices(Services& settings) {
 
 }  // namespace
 
-void loadServices() {
+void load() {
+  readIdentity(runningIdentity);
   configured = readServices(active);
+}
+
+const Identity& activeIdentity() {
+  return runningIdentity;
+}
+
+Identity savedIdentity() {
+  Identity identity;
+  if (readIdentity(identity)) return identity;
+  return runningIdentity;
+}
+
+const char* identityError(const Identity& identity) {
+  const String& host = identity.hostname;
+  const String& haId = identity.homeAssistantId;
+  constexpr char hostnameCharacters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-";
+  if (host.isEmpty() || host.length() > 31 || host.startsWith("-") || host.endsWith("-") ||
+      std::strspn(host.c_str(), hostnameCharacters) != host.length()) {
+    return "Use 1 to 31 letters, digits, or hyphens for the hostname. Begin and end with a letter or digit.";
+  }
+  if (haId.isEmpty() || haId.length() > 64 ||
+      std::strspn(haId.c_str(), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != haId.length()) {
+    return "Use 1 to 64 letters, digits, underscores, or hyphens for the Home Assistant ID.";
+  }
+  if (!validSyslogField(identity.syslogHostname, 255) || !validSyslogField(identity.syslogAppName, 48)) {
+    return "Use visible ASCII characters without spaces for the syslog hostname (1 to 255) and app name (1 to 48).";
+  }
+  return nullptr;
+}
+
+bool saveIdentity(const Identity& identity) {
+  if (identityError(identity)) return false;
+  JsonDocument record;
+  record["version"] = 1;
+  record["hostname"] = identity.hostname;
+  record["homeAssistantId"] = identity.homeAssistantId;
+  record["syslogHostname"] = identity.syslogHostname;
+  record["syslogAppName"] = identity.syslogAppName;
+  return !record.overflowed() && writeRecord(IDENTITY_KEY, record);
 }
 
 bool mqttConfigured() {

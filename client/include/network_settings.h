@@ -4,6 +4,13 @@
 
 namespace NetworkSettings {
 
+struct Identity {
+  String hostname;
+  String homeAssistantId;
+  String syslogHostname;
+  String syslogAppName;
+};
+
 struct Services {
   String mqttHost;
   uint16_t mqttPort;
@@ -19,7 +26,12 @@ struct WifiCredentials {
   String password;
 };
 
-void loadServices();
+void load();
+const Identity& activeIdentity();
+Identity savedIdentity();
+const char* identityError(const Identity& identity);
+bool saveIdentity(const Identity& identity);
+
 bool mqttConfigured();
 const Services& activeServices();
 Services savedServices(bool* saved = nullptr);

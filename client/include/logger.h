@@ -5,8 +5,6 @@
 #include <Syslog.h>
 #include <WiFi.h>
 
-#include "secrets.h"
-
 class Logger {
  private:
   WiFiUDP& udpClient;

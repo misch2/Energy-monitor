@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "network_settings.h"
-#include "secrets.h"
 
 void MQTTClientWrapper::init(std::function<void(char*, byte*, unsigned int)> callback) {
   if (!NetworkSettings::mqttConfigured()) return;
@@ -15,11 +14,12 @@ void MQTTClientWrapper::init(std::function<void(char*, byte*, unsigned int)> cal
     Serial.println("MQTT packet buffer allocation failed");
     return;
   }
-  const String availability = String("energy_monitor/") + MQTT_HA_DEVICENAME + "/availability";
+  const auto& identity = NetworkSettings::activeIdentity();
+  const String availability = String("energy_monitor/") + identity.homeAssistantId + "/availability";
   const auto& services = NetworkSettings::activeServices();
   const char* user = services.mqttUser.isEmpty() ? nullptr : services.mqttUser.c_str();
   const char* password = user ? (services.mqttPassword.isEmpty() ? "" : services.mqttPassword.c_str()) : nullptr;
-  workerReady = worker.begin({services.mqttHost.c_str(), services.mqttPort, user, password}, NETWORK_HOSTNAME, availability.c_str());
+  workerReady = worker.begin({services.mqttHost.c_str(), services.mqttPort, user, password}, identity.hostname.c_str(), availability.c_str());
   if (!workerReady) Serial.println("MQTT connection worker unavailable");
   setMeterTopics({});
 }

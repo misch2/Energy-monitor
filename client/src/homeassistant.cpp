@@ -5,11 +5,11 @@
 #include <cstring>
 
 #include "main.h"
-#include "secrets.h"
+#include "network_settings.h"
 
 namespace {
 const String& topicPrefix() {
-  static const String prefix = String("energy_monitor/") + MQTT_HA_DEVICENAME;
+  static const String prefix = String("energy_monitor/") + NetworkSettings::activeIdentity().homeAssistantId;
   return prefix;
 }
 }  // namespace
@@ -19,14 +19,15 @@ bool HomeAssistant::publishEntity(bool discovery, const char* component, const c
   const String& prefix = topicPrefix();
   const String stateTopic = prefix + "/state/" + key;
   if (discovery) {
+    const String& deviceId = NetworkSettings::activeIdentity().homeAssistantId;
     JsonDocument doc;
     doc["state_topic"] = stateTopic;
     doc["device"]["manufacturer"] = "Michal";
     doc["device"]["model"] = "Energy Monitor";
     doc["device"]["hw_version"] = "1.0";
     doc["device"]["sw_version"] = VERSION;
-    doc["device"]["identifiers"].to<JsonArray>().add(MQTT_HA_DEVICENAME);
-    doc["device"]["name"] = MQTT_HA_DEVICENAME;
+    doc["device"]["identifiers"].to<JsonArray>().add(deviceId);
+    doc["device"]["name"] = deviceId;
     doc["enabled_by_default"] = true;
     doc["entity_category"] = "diagnostic";
     doc["device_class"] = deviceClass;
@@ -36,7 +37,7 @@ bool HomeAssistant::publishEntity(bool discovery, const char* component, const c
     }
     doc["icon"] = icon;
     doc["name"] = key;
-    doc["unique_id"] = String(MQTT_HA_DEVICENAME) + "_" + key;
+    doc["unique_id"] = deviceId + "_" + key;
 
     auto availability = doc["availability"].to<JsonArray>();
     availability.add<JsonObject>()["topic"] = prefix + "/availability";
@@ -47,7 +48,7 @@ bool HomeAssistant::publishEntity(bool discovery, const char* component, const c
 
     String serialized;
     serializeJson(doc, serialized);
-    const String configTopic = DeviceNetwork::discoveryTopic(component, MQTT_HA_DEVICENAME, key);
+    const String configTopic = DeviceNetwork::discoveryTopic(component, deviceId, key);
     if (!mqtt.publish(configTopic.c_str(), serialized.c_str(), true)) return false;
   }
   return !value || mqtt.publish(stateTopic.c_str(), value, true);

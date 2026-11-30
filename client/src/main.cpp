@@ -12,8 +12,6 @@
 #include <cstdlib>
 #include <utility>
 
-#include "secrets.h"
-
 // clang-format off
 #include "lv_conf.h"
 #include <lvgl.h>
@@ -45,7 +43,7 @@ WiFiManager wifiManager;
 WiFiClient wifiClient;
 WiFiUDP udpClient;
 LED leds;
-Syslog syslog(udpClient, SYSLOG_SERVER, SYSLOG_PORT, SYSLOG_MYHOSTNAME, SYSLOG_MYAPPNAME, LOG_KERN);
+Syslog syslog(udpClient);
 Logger logger(udpClient, syslog);
 Backlight backlight(logger);
 PubSubClient mqttClient(wifiClient);
@@ -275,7 +273,7 @@ void applyWifiSetupAction(DeviceNetwork::WifiSetupAction action) {
 }
 
 void startOTA() {
-  ArduinoOTA.setHostname(NETWORK_HOSTNAME);
+  ArduinoOTA.setHostname(NetworkSettings::activeIdentity().hostname.c_str());
   ArduinoOTA.onStart([]() {
     logger.debug("OTA Start");
     backlight.setBacklight(1);
@@ -311,19 +309,22 @@ bool serviceWiFi() {
 
 void setup() {
   Serial.begin(115200);
-  NetworkSettings::loadServices();
+  NetworkSettings::load();
+  const auto& identity = NetworkSettings::activeIdentity();
   const auto& services = NetworkSettings::activeServices();
   syslog.server(services.syslogHost.c_str(), services.syslogPort);
+  syslog.deviceHostname(identity.syslogHostname.c_str());
+  syslog.appName(identity.syslogAppName.c_str());
   logger.setSyslogEnabled(!services.syslogHost.isEmpty());
   display.init();
   backlight.init();
   ui_init();
   systemLayer.logResetReason();
 
-  wifiManager.setHostname(NETWORK_HOSTNAME);
+  wifiManager.setHostname(identity.hostname.c_str());
   wifiManager.setConfigPortalBlocking(false);
   wifiManager.setConnectTimeout(15);
-  WiFi.setHostname(NETWORK_HOSTNAME);
+  WiFi.setHostname(identity.hostname.c_str());
   WiFi.mode(WIFI_STA);
   NetworkSettings::applyStagedWifi();
   WiFi.setAutoReconnect(true);
