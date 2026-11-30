@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include <device_network_config.h>
 #include <esp_wifi.h>
 
 #include <cstring>
@@ -16,6 +17,7 @@ constexpr char SERVICES_KEY[] = "services";
 constexpr char WIFI_KEY[] = "wifi-next";
 
 Services active{MQTT_SERVER, MQTT_PORT, MQTT_USER, MQTT_PASSWORD, MQTT_CONFIGURATION_TOPIC, SYSLOG_SERVER, SYSLOG_PORT};
+bool configured = false;
 
 bool readRecord(const char* key, JsonDocument& record) {
   Preferences preferences;
@@ -34,31 +36,55 @@ bool writeRecord(const char* key, const JsonDocument& record) {
   return preferences.begin(NVS_NAMESPACE) && preferences.putString(key, json) == json.length();
 }
 
+bool validServices(const Services& settings) {
+  const bool anonymous = settings.mqttUser.isEmpty();
+  const auto auth = anonymous ? DeviceNetwork::MqttAuth::ANONYMOUS : DeviceNetwork::MqttAuth::USER_PASSWORD;
+  const DeviceNetwork::BrokerSettings broker{settings.mqttHost.c_str(), settings.mqttPort, anonymous ? nullptr : settings.mqttUser.c_str(),
+                                            anonymous ? nullptr : (settings.mqttPassword.isEmpty() ? "" : settings.mqttPassword.c_str())};
+  return DeviceNetwork::validBroker(broker, auth) && !settings.configTopic.isEmpty() && settings.configTopic.length() <= 256 &&
+         !std::strpbrk(settings.configTopic.c_str(), "#+");
+}
+
+bool readServices(Services& settings) {
+  JsonDocument record;
+  if (!readRecord(SERVICES_KEY, record) || record["version"].as<int>() != 1 || !record["mqttHost"].is<const char*>() || !record["mqttPort"].is<uint16_t>() ||
+      !record["mqttUser"].is<const char*>() || !record["mqttPassword"].is<const char*>() || !record["configTopic"].is<const char*>() ||
+      !record["syslogHost"].is<const char*>() || !record["syslogPort"].is<uint16_t>()) {
+    return false;
+  }
+
+  const Services candidate{
+      record["mqttHost"].as<String>(),    record["mqttPort"].as<uint16_t>(), record["mqttUser"].as<String>(),     record["mqttPassword"].as<String>(),
+      record["configTopic"].as<String>(), record["syslogHost"].as<String>(), record["syslogPort"].as<uint16_t>(),
+  };
+  if (!validServices(candidate)) return false;
+  settings = candidate;
+  return true;
+}
+
 }  // namespace
 
 void loadServices() {
-  active = savedServices();
+  configured = readServices(active);
+}
+
+bool mqttConfigured() {
+  return configured;
 }
 
 const Services& activeServices() {
   return active;
 }
 
-Services savedServices() {
-  JsonDocument record;
-  if (!readRecord(SERVICES_KEY, record) || record["version"] != 1 || !record["mqttHost"].is<const char*>() || !record["mqttPort"].is<uint16_t>() ||
-      !record["mqttUser"].is<const char*>() || !record["mqttPassword"].is<const char*>() || !record["configTopic"].is<const char*>() ||
-      !record["syslogHost"].is<const char*>() || !record["syslogPort"].is<uint16_t>()) {
-    return active;
-  }
-
-  return {
-      record["mqttHost"].as<String>(),    record["mqttPort"].as<uint16_t>(), record["mqttUser"].as<String>(),     record["mqttPassword"].as<String>(),
-      record["configTopic"].as<String>(), record["syslogHost"].as<String>(), record["syslogPort"].as<uint16_t>(),
-  };
+Services savedServices(bool* saved) {
+  Services settings;
+  const bool valid = readServices(settings);
+  if (saved) *saved = valid;
+  return valid ? settings : active;
 }
 
 bool saveServices(const Services& settings) {
+  if (!validServices(settings)) return false;
   JsonDocument record;
   record["version"] = 1;
   record["mqttHost"] = settings.mqttHost;
@@ -86,7 +112,7 @@ bool readCurrentWifi(WifiCredentials& credentials) {
 
 bool readStagedWifi(WifiCredentials& credentials) {
   JsonDocument record;
-  if (!readRecord(WIFI_KEY, record) || record["version"] != 1 || !record["ssid"].is<const char*>() || !record["password"].is<const char*>()) {
+  if (!readRecord(WIFI_KEY, record) || record["version"].as<int>() != 1 || !record["ssid"].is<const char*>() || !record["password"].is<const char*>()) {
     return false;
   }
 
@@ -95,14 +121,7 @@ bool readStagedWifi(WifiCredentials& credentials) {
 }
 
 bool validWifi(const WifiCredentials& credentials) {
-  const size_t passwordLength = credentials.password.length();
-  if (!credentials.ssid.length() || credentials.ssid.length() > 32) {
-    return false;
-  }
-  if (passwordLength == 64) {
-    return strspn(credentials.password.c_str(), "0123456789abcdefABCDEF") == 64;
-  }
-  return passwordLength == 0 || (passwordLength >= 8 && passwordLength <= 63);
+  return DeviceNetwork::validWifi(credentials.ssid.c_str(), credentials.password.c_str());
 }
 
 bool stageWifi(const WifiCredentials& credentials) {

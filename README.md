@@ -14,6 +14,7 @@ It automatically turns the display (backlight) off after 30 seconds but can be t
 1. Copy `client/include/secrets.example.h` to `client/include/secrets.h` and set the device names and connection defaults.
 1. Check the defines in platformio.ini and update them if needed (e.g. if you are using a different board or display).
 1. Build and upload the firmware to the board.
+1. Join Wi-Fi through the setup portal, open the LAN settings page, save the broker settings, and restart the monitor.
 1. Publish the configuration JSON as a retained message on the configuration topic shown in the LAN settings. See `client/config.example.json` for an example.
 1. Enjoy
 
@@ -21,11 +22,15 @@ It automatically turns the display (backlight) off after 30 seconds but can be t
 
 Open `http://<device-IP>/` on the local network once the monitor has joined Wi-Fi. The page also works while the MQTT broker is unavailable. It accepts direct LAN requests without a login.
 
-- **MQTT and syslog** lets you change the broker, port, credentials, retained configuration topic, and syslog destination. Leave credential fields blank to keep the saved values or use the Clear checkboxes. Clearing the username selects anonymous MQTT. Leave the syslog server blank to disable remote logging when debug logging is enabled.
+- **MQTT and syslog** lets you change the broker, port, credentials, retained configuration topic, and syslog destination. Leave credential fields blank to keep their current values. Select **Use anonymous MQTT** if the broker allows it, or **Use an empty MQTT password** if the broker requires a username with a blank password. Leave the syslog server blank to disable remote logging when debug logging is enabled.
 - **Wi-Fi** lets you stage or cancel a network change. A blank password keeps the saved password for the same SSID. Select **Use an open network** if the new network has no password.
 - Select **Restart device** to apply the saved settings. If the device cannot join the staged network, use the existing WiFiManager setup portal.
 
-The firmware uses the defaults from `secrets.h` until you save settings. Publish meter and appliance configuration over retained MQTT as before.
+MQTT subscriptions and Home Assistant reporting begin after the monitor loads
+saved broker settings and connects successfully. A monitor with valid saved
+settings continues to use them after an upgrade. If the monitor previously
+used broker defaults from `secrets.h`, open the LAN page and save those
+settings once. Publish meter and appliance configuration over retained MQTT.
 
 # Some details
 

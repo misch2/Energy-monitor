@@ -5,6 +5,7 @@
 #include <Timemark.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
+#include <device_wifi_setup.h>
 
 #include <cctype>
 #include <cmath>
@@ -63,11 +64,9 @@ DemoMode demo(logger, appliances, mainMeter);
 constexpr uint32_t WIFI_RETRY_MS = 30 * SECONDS_TO_MILLIS;
 constexpr uint32_t WIFI_RECOVERY_MS = 120 * SECONDS_TO_MILLIS;
 constexpr uint32_t METER_STALE_MS = 60 * SECONDS_TO_MILLIS;
-DeviceNetwork::WifiRetry wifiRetry(WIFI_RETRY_MS);
-uint32_t wifiStartedAt = 0;
+DeviceNetwork::WifiSetup wifiSetup(WIFI_RETRY_MS, WIFI_RECOVERY_MS);
 uint32_t recoveryBootSince = 0;
 uint32_t lastMeterReading = 0;
-bool wifiSetupHandled = false;
 bool otaReady = false;
 bool recoveryBoot = false;
 bool hasConfiguration = false;
@@ -253,10 +252,26 @@ bool wifiIsReady() {
   return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0);
 }
 
-void startWiFiSetup(unsigned long timeoutSeconds) {
-  wifiSetupHandled = true;
-  wifiManager.setConfigPortalTimeout(timeoutSeconds);
-  wifiManager.startConfigPortal();
+void applyWifiSetupAction(DeviceNetwork::WifiSetupAction action) {
+  using Action = DeviceNetwork::WifiSetupAction;
+  switch (action) {
+    case Action::CONNECT:
+      WiFi.begin();
+      break;
+    case Action::START_SETUP:
+    case Action::START_RECOVERY:
+      wifiManager.setConfigPortalTimeout(action == Action::START_SETUP ? 0 : WIFI_RECOVERY_MS / SECONDS_TO_MILLIS);
+      wifiManager.startConfigPortal();
+      break;
+    case Action::STOP_PORTAL:
+      wifiManager.stopConfigPortal();
+      break;
+    case Action::RETRY:
+      if (!WiFi.reconnect()) WiFi.begin();
+      break;
+    case Action::NONE:
+      break;
+  }
 }
 
 void startOTA() {
@@ -275,28 +290,18 @@ void startOTA() {
 
 bool serviceWiFi() {
   wifiManager.process();
-  const uint32_t now = millis();
-  const auto change = wifiRetry.observe(now, wifiIsReady());
-  if (change == DeviceNetwork::WifiChange::READY) {
-    if (wifiManager.getConfigPortalActive()) wifiManager.stopConfigPortal();
-    wifiSetupHandled = true;
+  const auto update = wifiSetup.update(millis(), wifiIsReady(), wifiManager.getConfigPortalActive());
+  applyWifiSetupAction(update.action);
+  if (update.change == DeviceNetwork::WifiChange::READY) {
     startOTA();
     Serial.printf("WiFi ready: %s\n", WiFi.localIP().toString().c_str());
-  } else if (change == DeviceNetwork::WifiChange::LOST) {
+  } else if (update.change == DeviceNetwork::WifiChange::LOST) {
     if (otaReady) ArduinoOTA.end();
     otaReady = false;
     Serial.println("WiFi lost; retrying saved network");
   }
 
-  if (!wifiIsReady() && !wifiManager.getConfigPortalActive()) {
-    if (!wifiSetupHandled && uint32_t(now - wifiStartedAt) >= WIFI_RECOVERY_MS) {
-      startWiFiSetup(WIFI_RECOVERY_MS / SECONDS_TO_MILLIS);
-    } else if (wifiRetry.mayRetry(now)) {
-      wifiRetry.started(now);
-      if (!WiFi.reconnect()) WiFi.begin();
-    }
-  }
-  return change == DeviceNetwork::WifiChange::READY;
+  return update.change == DeviceNetwork::WifiChange::READY;
 }
 
 void setup() {
@@ -317,13 +322,7 @@ void setup() {
   WiFi.mode(WIFI_STA);
   NetworkSettings::applyStagedWifi();
   WiFi.setAutoReconnect(true);
-  wifiStartedAt = millis();
-  wifiRetry.started(wifiStartedAt);
-  if (wifiManager.getWiFiIsSaved()) {
-    WiFi.begin();
-  } else {
-    startWiFiSetup(0);
-  }
+  applyWifiSetupAction(wifiSetup.begin(millis(), wifiManager.getWiFiIsSaved()));
 
   recoveryBoot = systemLayer.resetReasonWasFaultySoftware();
   recoveryBootSince = millis();
@@ -359,6 +358,8 @@ void loop() {
       showLoadingStatus("WiFi unavailable\nRetrying...");
     } else if (recoveryBoot) {
       showLoadingStatus("Recovery mode\bReady for OTA");
+    } else if (!NetworkSettings::mqttConfigured()) {
+      showLoadingStatus("Open LAN page\nfor MQTT setup");
     } else if (!mqttWrapper.ready()) {
       showLoadingStatus("MQTT unavailable\nRetrying...");
     } else if (!hasConfiguration) {

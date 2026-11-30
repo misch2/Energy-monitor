@@ -20,8 +20,9 @@ struct WifiCredentials {
 };
 
 void loadServices();
+bool mqttConfigured();
 const Services& activeServices();
-Services savedServices();
+Services savedServices(bool* saved = nullptr);
 bool saveServices(const Services& settings);
 
 bool readCurrentWifi(WifiCredentials& credentials);

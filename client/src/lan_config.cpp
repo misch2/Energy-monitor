@@ -1,6 +1,7 @@
 #include "lan_config.h"
 
 #include <WiFi.h>
+#include <device_network_config.h>
 #include <esp_system.h>
 #include <lwip/sockets.h>
 #if __has_include(<esp_random.h>)
@@ -95,7 +96,8 @@ void startForm(String& page, const char* action) {
 Response page(const char* status = "200 OK", const char* message = nullptr) {
   using namespace NetworkSettings;
 
-  const Services settings = savedServices();
+  bool settingsSaved = false;
+  const Services settings = savedServices(&settingsSaved);
   WifiCredentials staged;
   const bool pendingWifi = readStagedWifi(staged);
 
@@ -121,6 +123,9 @@ form+form{margin-top:.75rem}small{display:block;margin-bottom:.75rem}
   }
 
   html += F("<section><h2>MQTT and syslog</h2>");
+  if (!mqttConfigured()) {
+    html += F("<p>Save broker settings and restart to enable MQTT and Home Assistant.</p>");
+  }
   startForm(html, "services");
   html += F("<div class=\"grid\">");
   input(html, "MQTT broker", "mqttHost", settings.mqttHost, "required maxlength=\"253\"");
@@ -128,9 +133,11 @@ form+form{margin-top:.75rem}small{display:block;margin-bottom:.75rem}
   input(html, "Retained configuration topic", "configTopic", settings.configTopic, "required maxlength=\"256\"");
   input(html, "MQTT username", "mqttUser", "", "autocomplete=\"off\" maxlength=\"128\"");
   input(html, "MQTT password", "mqttPassword", "", "type=\"password\" autocomplete=\"new-password\" maxlength=\"128\"");
-  html += F(R"HTML(<div><small>Leave credentials blank to keep their saved values.</small>
-<label><input type="checkbox" name="clearUser" value="1"> Clear MQTT username</label>
-<label><input type="checkbox" name="clearPassword" value="1"> Clear MQTT password</label></div>)HTML");
+  html += F(R"HTML(<div><small>Leave credentials blank to keep their current values.</small>
+<label><input type="checkbox" name="anonymous" value="1")HTML");
+  if (settingsSaved && settings.mqttUser.isEmpty()) html += F(" checked");
+  html += F(R"HTML(> Use anonymous MQTT</label>
+<label><input type="checkbox" name="clearPassword" value="1"> Use an empty MQTT password</label></div>)HTML");
   input(html, "Syslog server", "syslogHost", settings.syslogHost, "maxlength=\"253\" placeholder=\"Leave blank to disable\"");
   input(html, "Syslog port", "syslogPort", String(settings.syslogPort), "required type=\"number\" min=\"1\" max=\"65535\"");
   html += F("</div><button>Save settings</button></form></section><section><h2>Wi-Fi</h2>");
@@ -214,48 +221,38 @@ bool parseForm(const std::string& body, Form& form) {
   return false;
 }
 
-bool parsePort(const String& value, uint16_t& port) {
-  if (!value.length() || value.length() > 5 || strspn(value.c_str(), "0123456789") != value.length()) {
-    return false;
-  }
-  const long number = value.toInt();
-  if (number < 1 || number > 65535) {
-    return false;
-  }
-  port = static_cast<uint16_t>(number);
-  return true;
-}
-
-bool validServer(const String& host) {
-  constexpr char HOST_CHARS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-";
-  return host.length() <= 253 && strspn(host.c_str(), HOST_CHARS) == host.length();
-}
-
 Response saveServices(Form& form) {
-  NetworkSettings::Services settings = NetworkSettings::savedServices();
+  using DeviceNetwork::CredentialEdit;
+  bool settingsSaved = false;
+  NetworkSettings::Services settings = NetworkSettings::savedServices(&settingsSaved);
   const String& user = form["mqttUser"];
   const String& password = form["mqttPassword"];
-  const bool clearUser = form["clearUser"] == "1";
-  const bool clearPassword = form["clearPassword"] == "1";
+  const bool anonymous = form["anonymous"] == "1";
+  const auto passwordEdit = DeviceNetwork::credentialEdit(password.c_str(), form["clearPassword"] == "1");
   settings.mqttHost = form["mqttHost"];
   settings.configTopic = form["configTopic"];
   settings.syslogHost = form["syslogHost"];
 
-  if (settings.mqttHost.isEmpty() || !validServer(settings.mqttHost) || !validServer(settings.syslogHost) || !parsePort(form["mqttPort"], settings.mqttPort) ||
-      !parsePort(form["syslogPort"], settings.syslogPort)) {
+  if (!DeviceNetwork::validServer(settings.mqttHost.c_str()) || !DeviceNetwork::validServer(settings.syslogHost.c_str(), true) ||
+      !DeviceNetwork::parsePort(form["mqttPort"].c_str(), settings.mqttPort) || !DeviceNetwork::parsePort(form["syslogPort"].c_str(), settings.syslogPort)) {
     return page("400 Bad Request", "Enter valid hostnames or IPv4 addresses and ports from 1 to 65535.");
   }
   if (settings.configTopic.isEmpty() || settings.configTopic.length() > 256 || strpbrk(settings.configTopic.c_str(), "#+")) {
     return page("400 Bad Request", "Enter an MQTT configuration topic without wildcards.");
   }
-  if (user.length() > 128 || password.length() > 128 || (clearUser && !user.isEmpty()) || (clearPassword && !password.isEmpty())) {
-    return page("400 Bad Request", "For each MQTT credential, enter a value, select Clear, or leave both blank.");
+  if (user.length() > 128 || password.length() > 128 || passwordEdit == CredentialEdit::INVALID ||
+      (anonymous && (!user.isEmpty() || !password.isEmpty()))) {
+    return page("400 Bad Request", "Choose anonymous MQTT or enter credentials. Select an empty password only when the password field is blank.");
   }
-  if (clearUser || !user.isEmpty()) {
-    settings.mqttUser = user;
-  }
-  if (clearPassword || !password.isEmpty()) {
-    settings.mqttPassword = password;
+  if (anonymous) {
+    settings.mqttUser = "";
+    settings.mqttPassword = "";
+  } else {
+    if (!user.isEmpty()) settings.mqttUser = user;
+    if (passwordEdit != CredentialEdit::KEEP) settings.mqttPassword = password;
+    if (settings.mqttUser.isEmpty() || (!settingsSaved && settings.mqttPassword.isEmpty() && passwordEdit != CredentialEdit::CLEAR)) {
+      return page("400 Bad Request", "Enter MQTT credentials, select an empty password if intended, or choose anonymous MQTT.");
+    }
   }
   if (!NetworkSettings::saveServices(settings)) {
     return page("500 Internal Server Error", "Unable to save network settings.");
@@ -268,11 +265,11 @@ Response saveServices(Form& form) {
 Response stageWifi(Form& form) {
   using namespace NetworkSettings;
   WifiCredentials candidate{form["ssid"], form["wifiPassword"]};
-  const bool open = form["openWifi"] == "1";
-  if (open && !candidate.password.isEmpty()) {
+  const auto passwordEdit = DeviceNetwork::credentialEdit(candidate.password.c_str(), form["openWifi"] == "1");
+  if (passwordEdit == DeviceNetwork::CredentialEdit::INVALID) {
     return page("400 Bad Request", "Enter a password or select an open network.");
   }
-  if (!open && candidate.password.isEmpty()) {
+  if (passwordEdit == DeviceNetwork::CredentialEdit::KEEP) {
     WifiCredentials saved;
     if ((readStagedWifi(saved) && saved.ssid == candidate.ssid) || (readCurrentWifi(saved) && saved.ssid == candidate.ssid)) {
       candidate.password = saved.password;
