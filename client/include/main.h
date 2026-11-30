@@ -1,4 +1,4 @@
-#define VERSION "20261130.2"
+#define VERSION "20261130.3"
 
 #define USE_WDT 1
 #define WDT_TIMEOUT 60  // seconds

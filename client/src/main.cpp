@@ -289,10 +289,15 @@ void startOTA() {
 }
 
 bool serviceWiFi() {
+  static bool startupLogged = false;
   wifiManager.process();
   const auto update = wifiSetup.update(millis(), wifiIsReady(), wifiManager.getConfigPortalActive());
   applyWifiSetupAction(update.action);
   if (update.change == DeviceNetwork::WifiChange::READY) {
+    if (!startupLogged) {
+      logger.info("Starting, firmware %s", VERSION);
+      startupLogged = true;
+    }
     startOTA();
     Serial.printf("WiFi ready: %s\n", WiFi.localIP().toString().c_str());
   } else if (update.change == DeviceNetwork::WifiChange::LOST) {
