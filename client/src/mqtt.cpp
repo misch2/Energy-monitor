@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "network_settings.h"
 #include "secrets.h"
 
 void MQTTClientWrapper::init(std::function<void(char*, byte*, unsigned int)> callback) {
@@ -14,7 +15,9 @@ void MQTTClientWrapper::init(std::function<void(char*, byte*, unsigned int)> cal
     return;
   }
   const String availability = String("energy_monitor/") + MQTT_HA_DEVICENAME + "/availability";
-  workerReady = worker.begin({MQTT_SERVER, MQTT_PORT, MQTT_USER, MQTT_PASSWORD}, NETWORK_HOSTNAME, availability.c_str());
+  const auto& services = NetworkSettings::activeServices();
+  const char* user = services.mqttUser.isEmpty() ? nullptr : services.mqttUser.c_str();
+  workerReady = worker.begin({services.mqttHost.c_str(), services.mqttPort, user, services.mqttPassword.c_str()}, NETWORK_HOSTNAME, availability.c_str());
   if (!workerReady) Serial.println("MQTT connection worker unavailable");
   setMeterTopics({});
 }
@@ -56,7 +59,7 @@ void MQTTClientWrapper::loop(bool wifiReady, bool wifiRecovered) {
 }
 
 void MQTTClientWrapper::setMeterTopics(std::vector<String> topics) {
-  desiredTopics = {MQTT_CONFIGURATION_TOPIC};
+  desiredTopics = {NetworkSettings::activeServices().configTopic};
   for (auto& topic : topics) {
     if (topic.length() && std::find(desiredTopics.begin(), desiredTopics.end(), topic) == desiredTopics.end()) {
       desiredTopics.push_back(std::move(topic));

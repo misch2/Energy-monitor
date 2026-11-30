@@ -3,9 +3,6 @@
 Logger::Logger(WiFiUDP& udpClient, Syslog& syslog) : udpClient(udpClient), syslog(syslog), debugEnabled(false), syslogEnabled(false) {
 #ifdef DEBUG
   debugEnabled = true;
-  #ifdef SYSLOG_SERVER
-  syslogEnabled = true;
-  #endif
 #endif
 }
 
@@ -44,6 +41,10 @@ void Logger::debug(const char* format, ...) {
 
 void Logger::setEnabled(bool enable) {
   debugEnabled = enable;
+}
+
+void Logger::setSyslogEnabled(bool enable) {
+  syslogEnabled = enable;
 }
 
 bool Logger::isEnabled() const {

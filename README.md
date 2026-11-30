@@ -11,11 +11,21 @@ It automatically turns the display (backlight) off after 30 seconds but can be t
 
 # Compiling
 
-1. Create include/secrets.h (see the `client/include/secrets.example.h` for an example).
+1. Copy `client/include/secrets.example.h` to `client/include/secrets.h` and set the device names and connection defaults.
 1. Check the defines in platformio.ini and update them if needed (e.g. if you are using a different board or display).
 1. Build and upload the firmware to the board.
-1. Publish the configuration JSON to a retained MQTT topic defined in `secrets.h` (see above). I have used MQTT Explorer to do this. An example config can be found in `client/config.example.json`.
+1. Publish the configuration JSON as a retained message on the configuration topic shown in the LAN settings. See `client/config.example.json` for an example.
 1. Enjoy
+
+## LAN configuration
+
+Open `http://<device-IP>/` on the local network once the monitor has joined Wi-Fi. The page also works while the MQTT broker is unavailable. It accepts direct LAN requests without a login.
+
+- **MQTT and syslog** lets you change the broker, port, credentials, retained configuration topic, and syslog destination. Leave credential fields blank to keep the saved values or use the Clear checkboxes. Clearing the username selects anonymous MQTT. Leave the syslog server blank to disable remote logging when debug logging is enabled.
+- **Wi-Fi** lets you stage or cancel a network change. A blank password keeps the saved password for the same SSID. Select **Use an open network** if the new network has no password.
+- Select **Restart device** to apply the saved settings. If the device cannot join the staged network, use the existing WiFiManager setup portal.
+
+The firmware uses the defaults from `secrets.h` until you save settings. Publish meter and appliance configuration over retained MQTT as before.
 
 # Some details
 

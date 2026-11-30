@@ -18,6 +18,7 @@ class Logger {
   void debug(const char* format, ...);
 
   void setEnabled(bool enable);
+  void setSyslogEnabled(bool enable);
   bool isEnabled() const;
 
  private:

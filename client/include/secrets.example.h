@@ -1,3 +1,8 @@
+#pragma once
+
+#define NETWORK_HOSTNAME "energy-monitor"
+#define MQTT_HA_DEVICENAME "energy_monitor"
+
 #define MQTT_SERVER "192.168.1.2"
 #define MQTT_PORT 1883
 #define MQTT_USER "username"

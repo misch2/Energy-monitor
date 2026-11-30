@@ -28,9 +28,11 @@
 #include "demo_mode.h"
 #include "display.h"
 #include "homeassistant.h"
+#include "lan_config.h"
 #include "led.h"
 #include "logger.h"
 #include "mqtt.h"
+#include "network_settings.h"
 #include "power.h"
 #include "system.h"
 #include "ui_colors.h"
@@ -227,7 +229,7 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   }
 
   // logger.debug("Message arrived on topic [" + topicString + "] Payload: [" + payloadString + "]");
-  if (topicString == MQTT_CONFIGURATION_TOPIC) {
+  if (topicString == NetworkSettings::activeServices().configTopic) {
     parseJsonConfig(payloadString);
   } else if (topicString == mqttTopicMainElectricityMeterPower) {
     handleMainElectricityMeterUpdate(payloadString);
@@ -299,6 +301,10 @@ bool serviceWiFi() {
 
 void setup() {
   Serial.begin(115200);
+  NetworkSettings::loadServices();
+  const auto& services = NetworkSettings::activeServices();
+  syslog.server(services.syslogHost.c_str(), services.syslogPort);
+  logger.setSyslogEnabled(!services.syslogHost.isEmpty());
   display.init();
   backlight.init();
   ui_init();
@@ -309,6 +315,7 @@ void setup() {
   wifiManager.setConnectTimeout(15);
   WiFi.setHostname(NETWORK_HOSTNAME);
   WiFi.mode(WIFI_STA);
+  NetworkSettings::applyStagedWifi();
   WiFi.setAutoReconnect(true);
   wifiStartedAt = millis();
   wifiRetry.started(wifiStartedAt);
@@ -329,6 +336,7 @@ void setup() {
 void loop() {
   const bool wifiRecovered = serviceWiFi();
   const bool wifiReady = wifiIsReady();
+  LanConfig::service(wifiReady && !wifiManager.getConfigPortalActive());
   if (otaReady && wifiReady) ArduinoOTA.handle();
   if (recoveryBoot && uint32_t(millis() - recoveryBootSince) >= 30 * SECONDS_TO_MILLIS) recoveryBoot = false;
   mqttWrapper.loop(wifiReady && !recoveryBoot, wifiRecovered);
