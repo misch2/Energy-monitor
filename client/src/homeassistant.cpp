@@ -1,91 +1,95 @@
 #include "homeassistant.h"
 
 #include <ArduinoJson.h>
-#include <PubSubClient.h>
+#include <device_ha_mqtt.h>
+#include <cstring>
 
 #include "main.h"
 #include "secrets.h"
 
-HomeAssistant::HomeAssistant(PubSubClient& mqttClient) : mqttClient(mqttClient), last_warningstate(-1), last_uptime(-1) {}
+namespace {
+const String& topicPrefix() {
+  static const String prefix = String("energy_monitor/") + MQTT_HA_DEVICENAME;
+  return prefix;
+}
+}  // namespace
 
-void HomeAssistant::publish_value(bool startup,                // true if the device is starting up, false if the value is changing
-                                  String component,            // component type e.g. "sensor", "text", "switch", etc.
-                                  String device_topic,         // device topic name, e.g. "energy_monitor" or "monitor1"
-                                  String key,                  // sensor name, e.g. "backlight_status"
-                                  String value,                // initial value
-                                  String entity_category,      // "diagnostic", "config", etc.
-                                  String device_class,         // see https://www.home-assistant.io/integrations/sensor/#device-class
-                                  String state_class,          // usually "measurement"
-                                  String unit_of_measurement,  // e.g. "W", "V", "A", "kWh", etc.
-                                  String icon                  // "mdi:battery" etc.
-) {
-  // use "sensor" if component is empty
-  if (component == "") {
-    component = "sensor";
-  }
-
-  String config_topic = "homeassistant/" + component + "/" + device_topic + "/" + key + "/config";
-  String state_topic = "energy_monitor/" + device_topic + "/state/" + key;
-
-  if (startup) {
-    // create HomeAssistant config JSON
+bool HomeAssistant::publishEntity(bool discovery, const char* component, const char* key, const char* value,
+                                  const char* deviceClass, const char* icon) {
+  const String& prefix = topicPrefix();
+  const String stateTopic = prefix + "/state/" + key;
+  if (discovery) {
     JsonDocument doc;
-    doc["state_topic"] = state_topic;
+    doc["state_topic"] = stateTopic;
     doc["device"]["manufacturer"] = "Michal";
     doc["device"]["model"] = "Energy Monitor";
     doc["device"]["hw_version"] = "1.0";
     doc["device"]["sw_version"] = VERSION;
-
-    JsonArray identifiers = doc["device"]["identifiers"].to<JsonArray>();
-    identifiers.add(device_topic);
-    doc["device"]["name"] = device_topic;
+    doc["device"]["identifiers"].to<JsonArray>().add(MQTT_HA_DEVICENAME);
+    doc["device"]["name"] = MQTT_HA_DEVICENAME;
     doc["enabled_by_default"] = true;
-    doc["entity_category"] = entity_category;
-    doc["device_class"] = device_class;
-    doc["state_class"] = state_class;
-    doc["unit_of_measurement"] = unit_of_measurement;
+    doc["entity_category"] = "diagnostic";
+    doc["device_class"] = deviceClass;
+    if (std::strcmp(component, "sensor") == 0) {
+      doc["state_class"] = "measurement";
+      doc["unit_of_measurement"] = "s";
+    }
     doc["icon"] = icon;
-    // 2024-02-09 16:17:16.633 WARNING (MainThread) [homeassistant.components.mqtt.mixins] MQTT entity name starts with the device name in your config
-    // {'state_topic': 'energy_monitor/energymonitor1/state/backlight', 'device': {'manufacturer': 'Michal', 'model': 'Energy Monitor', 'identifiers':
-    // ['energymonitor1'], 'name': 'energymonitor1', 'connections': []}, 'enabled_by_default': True, 'entity_category': <EntityCategory.DIAGNOSTIC:
-    // 'diagnostic'>, 'device_class': <BinarySensorDeviceClass.LIGHT: 'light'>, 'icon': 'mdi:lightbulb', 'name': 'energymonitor1 backlight', 'unique_id':
-    // 'energymonitor1_backlight', 'force_update': False, 'qos': 0, 'availability_mode': 'latest', 'payload_on': 'ON', 'payload_not_available': 'offline',
-    // 'encoding': 'utf-8', 'payload_off': 'OFF', 'payload_available': 'online'}, this is not expected. Please correct your configuration. The device name
-    // prefix will be stripped off the entity name and becomes 'backlight'
-    doc["name"] = key;  // fixed, see above^
-    doc["unique_id"] = device_topic + "_" + key;
+    doc["name"] = key;
+    doc["unique_id"] = String(MQTT_HA_DEVICENAME) + "_" + key;
+
+    auto availability = doc["availability"].to<JsonArray>();
+    availability.add<JsonObject>()["topic"] = prefix + "/availability";
+    if (std::strcmp(key, "warning") == 0) {
+      availability.add<JsonObject>()["topic"] = prefix + "/warning/availability";
+      doc["availability_mode"] = "all";
+    }
 
     String serialized;
     serializeJson(doc, serialized);
-    mqttClient.publish(config_topic.c_str(), serialized.c_str(), true);  // publish as retained, to survive HA restart
+    const String configTopic = DeviceNetwork::discoveryTopic(component, MQTT_HA_DEVICENAME, key);
+    if (!mqtt.publish(configTopic.c_str(), serialized.c_str(), true)) return false;
   }
-  mqttClient.publish(state_topic.c_str(), value.c_str(), false);
+  return !value || mqtt.publish(stateTopic.c_str(), value, true);
 }
 
-void HomeAssistant::publish_backlight(bool startup, int on_off) {
-  publish_value(startup, "binary_sensor", MQTT_HA_DEVICENAME, "backlight", on_off ? "ON" : "OFF", "diagnostic",
-                "light", /* one of 'battery', 'battery_charging', 'carbon_monoxide', 'cold', 'connectivity', 'door', 'garage_door', 'gas', 'heat',
-                            'light', 'lock', 'moisture', 'motion', 'moving', 'occupancy', 'opening', 'plug', 'power', 'presence', 'problem',
-                            'running', 'safety', 'smoke', 'sound', 'tamper', 'update', 'vibration', 'window' */
-                "measurement", "", "mdi:lightbulb");
-}
-
-void HomeAssistant::publish_warningstate(bool startup, int on_off) {
-  if (on_off == last_warningstate && !startup) {
+void HomeAssistant::loop(bool connected, bool backlightOn, bool warningValid, bool warning) {
+  const uint32_t now = millis();
+  if (!connected) {
+    snapshotPending = true;
+    snapshotAttempt = now - 5000;
     return;
   }
-  publish_value(startup, "binary_sensor", MQTT_HA_DEVICENAME, "warning", on_off ? "ON" : "OFF", "diagnostic",
-                "power", /* one of 'battery', 'battery_charging', 'carbon_monoxide', 'cold', 'connectivity', 'door', 'garage_door', 'gas', 'heat',
-                            'light', 'lock', 'moisture', 'motion', 'moving', 'occupancy', 'opening', 'plug', 'power', 'presence', 'problem',
-                            'running', 'safety', 'smoke', 'sound', 'tamper', 'update', 'vibration', 'window' */
-                "measurement", "", "mdi:power-socket-eu");
-  last_warningstate = on_off;
-}
 
-void HomeAssistant::publish_uptime_if_needed(bool startup) {
-  long uptime = millis() / 1000;
-  if ((uptime - last_uptime >= 30) || (uptime < last_uptime) || startup) {  // publish every minute or if the value overflowed
-    publish_value(startup, "sensor", MQTT_HA_DEVICENAME, "uptime", String(uptime), "diagnostic", "duration", "measurement", "s", "mdi:chart-box-outline");
-    last_uptime = uptime;
+  const auto binary = [](bool value) { return value ? "ON" : "OFF"; };
+  const String& prefix = topicPrefix();
+  const uint32_t uptime = now / 1000;
+  if (snapshotPending) {
+    if (uint32_t(now - snapshotAttempt) < 5000) return;
+    snapshotAttempt = now;
+    if (!publishEntity(true, "binary_sensor", "backlight", binary(backlightOn), "light", "mdi:lightbulb") ||
+        !publishEntity(true, "binary_sensor", "warning", warningValid ? binary(warning) : nullptr, "power", "mdi:power-socket-eu") ||
+        !publishEntity(true, "sensor", "uptime", String(uptime).c_str(), "duration", "mdi:chart-box-outline") ||
+        !DeviceNetwork::publishAvailability(mqtt, prefix + "/warning/availability", warningValid) ||
+        !DeviceNetwork::publishAvailability(mqtt, prefix + "/availability", true)) return;
+    snapshotPending = false;
+    lastBacklight = backlightOn;
+    lastWarning = warning;
+    lastWarningAvailable = warningValid;
+    lastUptime = uptime;
+    return;
   }
+
+  if (lastBacklight != backlightOn && publishEntity(false, "binary_sensor", "backlight", binary(backlightOn), nullptr, nullptr)) {
+    lastBacklight = backlightOn;
+  }
+  if (warningValid && (lastWarning != warning || lastWarningAvailable != 1)) {
+    if (!publishEntity(false, "binary_sensor", "warning", binary(warning), nullptr, nullptr)) return;
+    lastWarning = warning;
+  }
+  if (lastWarningAvailable != warningValid && DeviceNetwork::publishAvailability(mqtt, prefix + "/warning/availability", warningValid)) {
+    lastWarningAvailable = warningValid;
+  }
+  if ((uptime < lastUptime || uptime - lastUptime >= 30) &&
+      publishEntity(false, "sensor", "uptime", String(uptime).c_str(), nullptr, nullptr)) lastUptime = uptime;
 }

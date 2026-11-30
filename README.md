@@ -19,6 +19,18 @@ It automatically turns the display (backlight) off after 30 seconds but can be t
 
 # Some details
 
+While Wi-Fi or the MQTT broker is unavailable, the display shows what it is
+waiting for and keeps handling touch. It reconnects automatically and restores
+the retained configuration subscription and the configured meter subscriptions.
+ArduinoOTA is available whenever Wi-Fi has an IP, even if the broker is down.
+If the main meter goes quiet for 60 seconds, the display waits for a fresh
+reading and the Home Assistant warning becomes unavailable.
+
+The WiFiManager setup portal remains available for first-time provisioning.
+If a configured device cannot get online during the first two minutes after boot,
+it offers the portal once for up to two minutes, then continues retrying its saved
+network. Once online, it retries the saved network through subsequent outages.
+
 Having the config in MQTT means that any change is applied immediately. This is nice because it allows easy configuration changes without a need for restart.
 
 The configuration topic should always be published as "retained" so that the configuration is applied after a restart.

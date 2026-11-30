@@ -123,7 +123,7 @@ void Display::loop() {
 }
 
 void Display::setLoadingScreenText(const char* text) {
-  logger.debug(text);
+  Serial.println(text);
   lv_label_set_text(ui_LoadingLabel, text);
   loop();
 }

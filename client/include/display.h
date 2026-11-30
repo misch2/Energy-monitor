@@ -26,7 +26,8 @@ class Display {
   /* LOGICAL screen orientation (i.e. rotation dependent) */
   static const uint16_t screenWidth = 320;
   static const uint16_t screenHeight = 480;
-  static const uint16_t drawBufferSize = (screenWidth * screenHeight / 10);
+  // LVGL renders in strips. Smaller strips leave room in the ESP32's static DRAM segment.
+  static const uint16_t drawBufferSize = screenWidth * screenHeight / 20;
 
   lv_disp_draw_buf_t draw_buf;
   lv_color_t buf[drawBufferSize];
