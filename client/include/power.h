@@ -16,6 +16,7 @@ class PowerReading {
   float getMovingMax(size_t numValues = 10);
   float getMovingAverage(size_t numValues = 10);
   void update(float power);
+  void clear() { values.clear(); }
 
  private:
   SmartCircularBuffer<float, 50> values;

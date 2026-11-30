@@ -26,7 +26,8 @@ class Display {
   /* LOGICAL screen orientation (i.e. rotation dependent) */
   static const uint16_t screenWidth = 320;
   static const uint16_t screenHeight = 480;
-  static const uint16_t drawBufferSize = (screenWidth * screenHeight / 10);
+  // LVGL renders in strips. Smaller strips leave room in the ESP32's static DRAM segment.
+  static const uint16_t drawBufferSize = screenWidth * screenHeight / 20;
 
   lv_disp_draw_buf_t draw_buf;
   lv_color_t buf[drawBufferSize];
@@ -42,7 +43,8 @@ class Display {
   void init();
   void loop();
   void setLoadingScreenText(const char* text);
-  bool showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts);
+  void setWorstCaseEnabled(bool enabled);
+  bool showApplianceLabel(lv_obj_t* ui_element, ApplianceList& appliances, int number, float remainingWatts, bool warningActive);
   void handleElectricityMeterConfigChange(float maxPowerWatts);
   bool updateFromPowerReading(ApplianceList& appliances, ElectricityMeter& meter);
   void applyUIColors();
@@ -57,6 +59,8 @@ class Display {
   void my_disp_flush(lv_disp_drv_t* disp_drv, const lv_area_t* area, lv_color_t* color_p);
   void my_touchpad_read(lv_indev_drv_t* indev_driver, lv_indev_data_t* data);
   void refresh_lv_tick_value();
+
+  bool worstCaseEnabled = true;
 };
 
 #endif  // DISPLAY_H

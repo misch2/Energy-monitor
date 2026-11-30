@@ -1,4 +1,7 @@
 {
+    "settings": {
+        "worst_case_enabled": true
+    },
     "topics": {
         "current_power": "shellies/shellyem-01/emeter/0/power"
     },

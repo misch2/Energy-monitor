@@ -1,25 +1,33 @@
 #include "logger.h"
 
-Logger::Logger(WiFiUDP& udpClient, Syslog& syslog) : udpClient(udpClient), syslog(syslog), debugEnabled(false), syslogEnabled(false) {
-#ifdef DEBUG
-  debugEnabled = true;
-  #ifdef SYSLOG_SERVER
-  syslogEnabled = true;
-  #endif
+#ifndef ENERGY_MONITOR_DEBUG
+#define ENERGY_MONITOR_DEBUG 1
 #endif
-}
+
+Logger::Logger(WiFiUDP& udpClient, Syslog& syslog)
+    : udpClient(udpClient), syslog(syslog), debugEnabled(ENERGY_MONITOR_DEBUG != 0), syslogEnabled(false) {}
 
 void Logger::debug(const char* format, ...) {
   if (!debugEnabled) {
     return;
   }
 
-  // Format the string first
   va_list args;
   va_start(args, format);
+  log(format, args);
+  va_end(args);
+}
+
+void Logger::info(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  log(format, args);
+  va_end(args);
+}
+
+void Logger::log(const char* format, va_list args) {
   char buffer[256];
   vsnprintf(buffer, sizeof(buffer), format, args);
-  va_end(args);
 
   // Print to Serial
   Serial.print(buffer);
@@ -28,7 +36,6 @@ void Logger::debug(const char* format, ...) {
 
   // Send to syslog if enabled and WiFi connected
   if (syslogEnabled && WiFi.status() == WL_CONNECTED) {
-    va_start(args, format);
     for (int i = 0; i < 3; i++) {
       if (syslog.log(LOG_INFO, buffer)) {
         break;
@@ -36,7 +43,6 @@ void Logger::debug(const char* format, ...) {
         delay(100);
       }
     }
-    va_end(args);
   } else if (syslogEnabled) {
     Serial.println(" (no syslog, WiFi not connected)");
   }
@@ -44,6 +50,10 @@ void Logger::debug(const char* format, ...) {
 
 void Logger::setEnabled(bool enable) {
   debugEnabled = enable;
+}
+
+void Logger::setSyslogEnabled(bool enable) {
+  syslogEnabled = enable;
 }
 
 bool Logger::isEnabled() const {

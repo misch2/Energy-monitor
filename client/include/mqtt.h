@@ -1,35 +1,33 @@
 #ifndef MQTT_H
 #define MQTT_H
 
-#include <Arduino.h>
-#include <ArduinoJson.h>
-#include <PubSubClient.h>
-#include <Timemark.h>
-#include <WiFi.h>
+#include <device_connection_state.h>
+#include <device_mqtt_worker.h>
 
+#include <functional>
 #include <vector>
 
-#include "logger.h"
-#include "power.h"
-#include "secrets.h"
-
 class MQTTClientWrapper {
- private:
-  PubSubClient& client;
-  Logger& logger;
-  Timemark mqttTimeout;
-
  public:
-  MQTTClientWrapper(PubSubClient& client, Logger& logger);
-  void init(std::function<void(char*, byte*, unsigned int)> callbackFunc);
-  void loop();
-  void reconnect();
-  bool subscribeToTopic(const String& topic);
+  explicit MQTTClientWrapper(PubSubClient& client, WiFiClient& socket) : client(client), socket(socket), worker(client, socket) {}
+  void init(std::function<void(char*, byte*, unsigned int)> callback);
+  void loop(bool wifiReady, bool wifiRecovered);
+  bool ready() const { return connection.mainOwnsConnectedClient(); }
+  void setMeterTopics(std::vector<String> topics);
 
  private:
-  std::function<void(char*, byte*, unsigned int)> callbackFunc;
-  void callbackWrapper(char* topic, byte* payload, unsigned int length);
+  void syncSubscriptions(uint32_t now);
+
+  PubSubClient& client;
+  WiFiClient& socket;
+  DeviceNetwork::ConnectionWorker worker;
+  DeviceNetwork::ConnectionState connection{5000};
+  std::vector<String> desiredTopics;
   std::vector<String> subscribedTopics;
+  bool workerReady = false;
+  bool retryRequested = false;
+  bool subscriptionsDirty = true;
+  uint32_t lastSubscriptionAttempt = 0;
 };
 
 #endif  // MQTT_H
